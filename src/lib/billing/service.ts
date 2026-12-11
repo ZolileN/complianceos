@@ -3,6 +3,7 @@
  * Adapters (manual / paystack / ozow) plug in without changing entitlement guards.
  */
 
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { logAdminAction } from '@/lib/admin-audit';
 import {
@@ -83,6 +84,12 @@ export async function activateSubscription(
     providerSubscriptionId?: string;
     providerPlanId?: string;
     periodEnd?: Date | null;
+    /**
+     * The provider's reference for the payment being applied. Pass it whenever
+     * activation is triggered by a payment: each reference extends the paid
+     * period at most once, however many times the provider confirms it.
+     */
+    paymentReference?: string;
   } = {}
 ) {
   const tenant = await prisma.tenant.findUnique({
@@ -111,46 +118,103 @@ export async function activateSubscription(
       ? nextPeriodEnd(now, existing.currentPeriodEnd)
       : addOneMonth(now));
 
-  await prisma.$transaction([
-    prisma.tenant.update({ where: { id: tenantId }, data: { plan } }),
-    prisma.subscription.upsert({
-      where: { tenantId },
-      create: {
-        tenantId,
-        plan,
-        status: 'active',
-        trialStartsAt: null,
-        trialEndsAt: null,
-        currentPeriodStart: now,
-        currentPeriodEnd: periodEnd,
-        provider: getBillingProvider().id,
-        providerCustomerId: opts.providerCustomerId,
-        providerSubscriptionId: opts.providerSubscriptionId,
-        providerPlanId: opts.providerPlanId,
-      },
-      update: {
-        plan,
-        status: 'active',
-        trialEndsAt: null,
-        currentPeriodStart: now,
-        currentPeriodEnd: periodEnd,
-        cancelAtPeriodEnd: false,
-        canceledAt: null,
-        renewalNoticeAt: null,
-        provider: getBillingProvider().id,
-        ...(opts.providerCustomerId
-          ? { providerCustomerId: opts.providerCustomerId }
-          : {}),
-        ...(opts.providerSubscriptionId
-          ? { providerSubscriptionId: opts.providerSubscriptionId }
-          : {}),
-        ...(opts.providerPlanId ? { providerPlanId: opts.providerPlanId } : {}),
-      },
-    }),
-  ]);
+  const provider = getBillingProvider().id;
 
-  await logAdminAction('ACTIVATE_SUBSCRIPTION', tenantId, { plan });
+  const paymentRecord = opts.paymentReference
+    ? [
+        prisma.billingPayment.create({
+          data: {
+            reference: opts.paymentReference,
+            tenantId,
+            plan,
+            provider,
+          },
+        }),
+      ]
+    : [];
+
+  try {
+    // The payment record and the subscription change commit together: if the
+    // reference was already applied, its primary key fails the whole
+    // transaction and the subscription is left exactly as it was.
+    await prisma.$transaction([
+      ...paymentRecord,
+      prisma.tenant.update({ where: { id: tenantId }, data: { plan } }),
+      prisma.subscription.upsert({
+        where: { tenantId },
+        create: {
+          tenantId,
+          plan,
+          status: 'active',
+          trialStartsAt: null,
+          trialEndsAt: null,
+          currentPeriodStart: now,
+          currentPeriodEnd: periodEnd,
+          provider,
+          providerCustomerId: opts.providerCustomerId,
+          providerSubscriptionId: opts.providerSubscriptionId,
+          providerPlanId: opts.providerPlanId,
+        },
+        update: {
+          plan,
+          status: 'active',
+          trialEndsAt: null,
+          currentPeriodStart: now,
+          currentPeriodEnd: periodEnd,
+          cancelAtPeriodEnd: false,
+          canceledAt: null,
+          renewalNoticeAt: null,
+          provider,
+          ...(opts.providerCustomerId
+            ? { providerCustomerId: opts.providerCustomerId }
+            : {}),
+          ...(opts.providerSubscriptionId
+            ? { providerSubscriptionId: opts.providerSubscriptionId }
+            : {}),
+          ...(opts.providerPlanId ? { providerPlanId: opts.providerPlanId } : {}),
+        },
+      }),
+    ]);
+  } catch (error: unknown) {
+    if (
+      opts.paymentReference &&
+      (await isPaymentAlreadyApplied(error, opts.paymentReference))
+    ) {
+      console.info(
+        `[billing] payment ${opts.paymentReference} already applied to ${tenantId}; skipping`
+      );
+      return resolveBillingSnapshot(tenantId);
+    }
+    throw error;
+  }
+
+  await logAdminAction('ACTIVATE_SUBSCRIPTION', tenantId, {
+    plan,
+    ...(opts.paymentReference ? { paymentReference: opts.paymentReference } : {}),
+  });
   return resolveBillingSnapshot(tenantId);
+}
+
+/**
+ * True when a failed activation was a repeat of a payment already recorded.
+ * Checks the table rather than trusting the error alone, so a unique-key
+ * failure from anything else is still raised.
+ */
+async function isPaymentAlreadyApplied(
+  error: unknown,
+  reference: string
+): Promise<boolean> {
+  if (
+    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+    error.code !== 'P2002'
+  ) {
+    return false;
+  }
+  const existing = await prisma.billingPayment.findUnique({
+    where: { reference },
+    select: { reference: true },
+  });
+  return existing !== null;
 }
 
 export async function markPastDue(tenantId: string) {

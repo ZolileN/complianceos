@@ -79,6 +79,7 @@ export async function POST(request: NextRequest) {
   await activateSubscription(sub.tenantId, {
     plan,
     providerSubscriptionId: reference,
+    paymentReference: reference,
     providerPlanId: sub.providerPlanId || undefined,
   });
 

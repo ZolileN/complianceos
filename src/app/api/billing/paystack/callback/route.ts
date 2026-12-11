@@ -89,6 +89,7 @@ export async function GET(request: NextRequest) {
   await activateSubscription(sub.tenantId, {
     plan,
     providerSubscriptionId: reference,
+    paymentReference: reference,
     providerPlanId: sub.providerPlanId || undefined,
   });
 

@@ -121,6 +121,7 @@ model Tenant {
   customSkills        Skill[] @relation("TenantSkills")
   skillSuggestions    SkillSuggestion[]
   subscription        Subscription?
+  billingPayments     BillingPayment[]
   usageCounters       UsageCounter[]
   quotes              Quote[]
   invoices            Invoice[]
@@ -133,6 +134,21 @@ model Tenant {
   updatedAt DateTime @updatedAt
 
   auditLogs AuditLog[]
+}
+
+/// One row per provider payment applied to a tenant's subscription. The
+/// reference is the primary key, so a payment confirmed more than once
+/// (Paystack browser callback + webhook, or provider webhook retries) only
+/// extends the paid period once.
+model BillingPayment {
+  reference String   @id
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan      String
+  provider  String
+  appliedAt DateTime @default(now())
+
+  @@index([tenantId])
 }
 
 /// Billing subscription for a tenant. Provider IDs stay empty until Stitch/Ozow checkout completes.
