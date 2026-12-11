@@ -19,7 +19,6 @@ const NAV_LINKS = [
   ['#how-it-works', 'How it works'],
   ['#dashboard', 'Dashboard'],
   ['#pricing', 'Plans'],
-  ['#testimonials', 'Testimonials'],
   ['#faq', 'FAQ'],
 ] as const;
 

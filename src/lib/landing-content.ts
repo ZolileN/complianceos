@@ -40,27 +40,3 @@ export const LANDING_FAQS = [
       'Paid plans are billed in South African Rand via Paystack hosted checkout (card and supported bank options). Enterprise pricing is available on request.',
   },
 ] as const;
-
-export const LANDING_TESTIMONIALS = [
-  {
-    quote:
-      'We replaced three spreadsheets and a shared WhatsApp phone with one dashboard. Compliance deadlines are visible to the whole team now.',
-    role: 'Operations Manager',
-    firmType: 'Mid-size accounting firm',
-    region: 'Gauteng',
-  },
-  {
-    quote:
-      'Document OCR on COR14.3 and tax certificates saves hours every month. Staff still approve everything before it hits the client file.',
-    role: 'Compliance Lead',
-    firmType: 'Corporate secretarial practice',
-    region: 'Western Cape',
-  },
-  {
-    quote:
-      'The WhatsApp inbox linked to client records changed how we respond. Nothing gets lost in personal phones anymore.',
-    role: 'Senior Consultant',
-    firmType: 'Tax and advisory firm',
-    region: 'KwaZulu-Natal',
-  },
-] as const;
